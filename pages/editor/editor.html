@@ -43,6 +43,7 @@ body,html{height:100%;overflow:hidden;}
     <a href="#" onclick="openPanel('stations');return false">Stations</a>
     <a href="#" onclick="openPanel('vehicles');return false">Vehicles</a>
     <a href="#" onclick="openPanel('streets');return false">Streets & addresses</a>
+    <a href="#" onclick="openPanel('places');return false">Places of interest</a>
     <a href="#" onclick="openPanel('advisories');return false">Advisories</a>
   </nav>
   <button class="hamburger" onclick="toggleMenu()" aria-label="Menu">
@@ -56,6 +57,7 @@ body,html{height:100%;overflow:hidden;}
     <a href="#" onclick="openPanel('stations');return false">Stations</a>
     <a href="#" onclick="openPanel('vehicles');return false">Vehicles</a>
     <a href="#" onclick="openPanel('streets');return false">Streets & addresses</a>
+    <a href="#" onclick="openPanel('places');return false">Places of interest</a>
     <a href="#" onclick="openPanel('advisories');return false">Advisories</a>
 </div>
 
@@ -302,6 +304,16 @@ body,html{height:100%;overflow:hidden;}
   </div>
 
   <!-- STREETS TAB -->
+  <div id="panelPlaces" class="hidden">
+    <div class="ed-head"><span>Places of interest</span><button onclick="closePanel()" aria-label="Close" style="margin-left:auto;background:none;border:none;font-size:1.1rem;cursor:pointer">✕</button></div>
+    <div class="ed-sec">
+      <p class="ed-lbl">Riders can search these. They are not shown on the map.</p>
+      <input class="ed-input" id="poiName" placeholder="Place name" maxlength="80" aria-label="Place name" style="font-size:16px">
+      <button class="ed-action outline" onclick="pickPoi()">Add: then tap its location</button>
+      <div id="poiList"></div>
+    </div>
+  </div>
+
   <div id="panelStreets" class="hidden">
     <div class="ed-head"><span>Streets</span><button onclick="closePanel()" style="margin-left:auto;background:none;border:none;font-size:1.1rem;cursor:pointer">✕</button></div>
 
@@ -1496,6 +1508,40 @@ setInterval(() => {
 .nav-drawer.open{z-index:2000;max-height:75vh;overflow-y:auto}
 </style>
 <script>
+// Places of interest
+let poiPending = null, poiDown = null;
+async function loadPois() {
+  const box = document.getElementById('poiList');
+  try {
+    const list = await (await fetch(API + '/api/pois')).json();
+    box.innerHTML = list.map(p => `<div class="line-item" style="cursor:default"><div style="flex:1">${escapeHtml(p.name)}</div><button class="ed-action outline" style="width:auto" onclick="deletePoi(${p.id})">Delete</button></div>`).join('') || 'No places yet.';
+  } catch { box.textContent = 'Places need the Worker update.'; }
+}
+function pickPoi() {
+  poiPending = document.getElementById('poiName').value.trim();
+  if (!poiPending) return toast('Type the place name first');
+  setTool('select');
+  if (matchMedia('(max-width: 768px)').matches) closePanel();
+  toast('Tap the map where this place is');
+}
+async function deletePoi(id) {
+  if (!confirm('Delete this place?')) return;
+  try { await adminFetch(`/api/admin/pois/${id}`, { method: 'DELETE' }); await loadPois(); } catch (e) { toast(e.message); }
+}
+const mapCanvas = engine.wrap.querySelector('canvas');
+mapCanvas.addEventListener('pointerdown', e => { poiDown = [e.clientX, e.clientY]; });
+mapCanvas.addEventListener('pointerup', async e => {
+  if (!poiPending || !poiDown || Math.hypot(e.clientX - poiDown[0], e.clientY - poiDown[1]) > 8) return;
+  const r = mapCanvas.getBoundingClientRect(), name = poiPending;
+  poiPending = null;
+  try {
+    await adminFetch('/api/admin/pois', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, x: (e.clientX - r.left - engine.offsetX) / engine.scale, y: (e.clientY - r.top - engine.offsetY) / engine.scale }) });
+    document.getElementById('poiName').value = '';
+    toast(`${name} added`);
+    openPanel('places');
+  } catch (err) { toast(err.message); }
+});
 // A tap fired twice (touch, then emulated mouse). Cancel the emulated one on the map.
 engine.wrap.addEventListener('touchend', e => { if (e.target.tagName === 'CANVAS' && e.cancelable) e.preventDefault(); }, { passive: false });
 // Safety net: every panel must live inside the side menu
@@ -1504,7 +1550,7 @@ engine.wrap.addEventListener('touchend', e => { if (e.target.tagName === 'CANVAS
   if (panel.parentElement !== menu) menu.appendChild(panel);
 });
 // Version label, to confirm which file is live
-document.getElementById('navDrawer').insertAdjacentHTML('beforeend', '<small style="padding:.8rem 1rem;color:#5b6475">Editor version 6</small>');
+document.getElementById('navDrawer').insertAdjacentHTML('beforeend', '<small style="padding:.8rem 1rem;color:#5b6475">Editor version 7</small>');
 // Phone fixes: close the menu after a choice, uncover the map for tools, buttons for drawing
 const baseSetTool = setTool, baseOpenPanel = openPanel;
 setTool = t => {
@@ -1514,10 +1560,12 @@ setTool = t => {
 };
 openPanel = name => {
   baseOpenPanel(name);
+  document.getElementById('panelPlaces').classList.toggle('hidden', name !== 'places');
   document.getElementById('backStreets').hidden = true;
   document.getElementById('navDrawer').classList.remove('open');
   document.getElementById('drawBar').hidden = true;
   document.getElementById('edPanel').scrollTop = 0;
+  if (name === 'places') loadPois();
   if (name === 'streets' && tool === 'street') setTool('select');
 };
 </script>
