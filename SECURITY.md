@@ -10,7 +10,7 @@ version deployed from the `main` branch receives security fixes.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 4.x (latest) | :white_check_mark: |
+| 6.x (latest) | :white_check_mark: |
 | Older commits and branches | :x: |
 
 ## Reporting a Vulnerability
