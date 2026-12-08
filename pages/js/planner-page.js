@@ -168,6 +168,7 @@ function renderSearch() {
 }
 
 function choose(field, st) {
+  if (saving) return savePlace(saving, st);
   S[field] = st; inputs[field].value = st.name; pushRecent(st.id); S.dirty = false; S.plan = null; syncUrl();
   const other = field === 'from' ? 'to' : 'from';
   if (!S[other]) { S.field = other; inputs[other].focus(); return; }
@@ -257,22 +258,77 @@ async function loadPlaces() {
   try { places = await api('/api/places'); } catch { places = []; }
   if (S.view === 'search') renderSearch();
 }
+// ── set Home / Work by tapping the map, picking a station or typing an address ──
+let saving = null;
+const spotOf = p => p.pt ? { x: p.pt.x, y: p.pt.y } : { station_id: p.id };
+function startSaving(name) {
+  saving = name;
+  $('#cancelSave').hidden = false;
+  $('#cancelSave').textContent = `Cancel setting ${name}`;
+  pickOnMap(true);
+  toast(`Tap the map to set ${name}`);
+}
+function stopSaving() {
+  saving = null;
+  $('#cancelSave').hidden = true;
+  app.dataset.view = S.view;
+  setTimeout(mapSync, 60);
+}
+async function savePlace(name, p) {
+  stopSaving();
+  try {
+    await api('/api/places', { method: 'POST', body: JSON.stringify({ name, ...spotOf(p) }) });
+    toast(`${name} saved`);
+    inputs[S.field].value = S[S.field]?.name || '';
+    S.dirty = false;
+    await loadPlaces();
+  } catch (e) { toast(`Could not save ${name}: ${e.message}`); }
+}
+document.body.insertAdjacentHTML('beforeend', '<button type="button" id="cancelSave" class="go-here" hidden></button>');
+$('#cancelSave').onclick = stopSaving;
+function homeWork(box) {
+  const row = document.createElement('div');
+  row.className = 'hw';
+  for (const name of ['Home', 'Work']) {
+    const p = (places || []).find(x => x.name.toLowerCase() === name.toLowerCase());
+    const go = document.createElement('button');
+    go.className = 'btn btn-primary';
+    go.textContent = `${name === 'Home' ? '🏠' : '💼'} ${p ? name : 'Set ' + name}`;
+    go.onclick = () => {
+      if (!Auth.loggedIn) return $('#accountBtn').click();
+      if (!p) return startSaving(name);
+      const point = placePoint(p);
+      if (point) choose(S.field, point);
+    };
+    const cell = document.createElement('div');
+    cell.append(go);
+    if (p) {
+      const edit = Object.assign(document.createElement('button'), { className: 'hw-change', textContent: `Change ${name}` });
+      edit.onclick = () => startSaving(p.name);
+      cell.append(edit);
+    }
+    row.append(cell);
+  }
+  box.prepend(row);
+}
 function placesBlock() {
   const box = document.createElement('div');
   body.prepend(box);
   if (!Auth.loggedIn) {
     box.innerHTML = '<button class="sug"><span class="sug-ic">★</span><span class="sug-main"><strong>Sign in to save Home and Work</strong></span></button>';
     box.firstChild.onclick = () => $('#accountBtn').click();
+    homeWork(box);
     return;
   }
   if (!places) { places = []; loadPlaces(); }
   const cur = S[S.field];
-  box.innerHTML = places.map((p, i) => `<div class="place"><button class="sug" data-go="${i}"><span class="sug-ic">★</span><span class="sug-main"><strong>${esc(p.name)}</strong></span></button><button data-del="${p.id}" aria-label="Delete ${esc(p.name)}">✕</button></div>`).join('') +
+  box.innerHTML = places.map((p, i) => /^(home|work)$/i.test(p.name) ? '' : `<div class="place"><button class="sug" data-go="${i}"><span class="sug-ic">★</span><span class="sug-main"><strong>${esc(p.name)}</strong></span></button><button data-del="${p.id}" aria-label="Delete ${esc(p.name)}">✕</button></div>`).join('') +
     (cur ? '<form class="save-place"><input maxlength="40" list="pn" placeholder="Save as Home, Work…" aria-label="Place name" required><datalist id="pn"><option value="Home"><option value="Work"></datalist><button class="btn btn-primary">Save</button></form>' : '');
   box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { const s = placePoint(places[b.dataset.go]); if (s) choose(S.field, s); });
   box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     try { await api(`/api/places/${b.dataset.del}`, { method: 'DELETE' }); await loadPlaces(); } catch (e) { toast(e.message); }
   });
+  homeWork(box);
   const form = box.querySelector('form');
   if (form) form.onsubmit = async e => {
     e.preventDefault();
@@ -540,8 +596,8 @@ $('#sideHandle').onclick = () => { side.dataset.state = side.dataset.state === '
   catch (e) { body.innerHTML = `<p class="hint">Couldn't load the network. ${esc(e.message)}</p>`; return; }
   view = new MapView({
     wrap: $('#planMapWrap'), canvas: $('#planCanvas'), net, insets,
-    onStation: s => { if (S.view === 'search' || !S.from || !S.to) { app.dataset.view = S.view; choose(S.field, s); } },
-    onEmpty: w => { if (S.view !== 'search' && S.from && S.to) return; const p = spot(w.x, w.y); if (p) { app.dataset.view = S.view; choose(S.field, p); } },
+    onStation: s => { if (saving || S.view === 'search' || !S.from || !S.to) { app.dataset.view = S.view; choose(S.field, s); } },
+    onEmpty: w => { if (!saving && S.view !== 'search' && S.from && S.to) return; const p = spot(w.x, w.y); if (p) { app.dataset.view = S.view; choose(S.field, p); } },
     onVehicle: v => openVehicle(v.id, S.view === 'nav' ? 'riding' : 'preview', contextStation())
   });
   view.map.onResize = () => mapSync();
