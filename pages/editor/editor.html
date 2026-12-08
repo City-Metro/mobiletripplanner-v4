@@ -15,6 +15,20 @@ body,html{height:100%;overflow:hidden;}
 }
 .hint-bar.show{display:block;}
 </style>
+<style>
+#panelStreets .ed-lbl{display:block;margin:.55rem 0 .3rem}
+#panelStreets .ed-input{display:block;box-sizing:border-box;margin-top:.25rem;font-size:16px;background:#fff;text-transform:none;letter-spacing:normal;color:#0b1220}
+#panelStreets .ed-action{box-sizing:border-box;border-radius:999px;cursor:pointer}
+#streetForm{display:grid;grid-template-columns:1fr 1fr;gap:0 .5rem;background:#f5f7fb}
+#streetForm>:first-child,#streetForm>.ed-action{grid-column:1/-1}
+#streetForm label{align-self:end}
+#panelStreets #streetForm>.ed-action:not([onclick="saveStreet()"]){border-color:#c9ced8}
+#panelStreets #streetForm>[onclick="saveStreet()"]{background:#134590;border-color:#134590;color:#fff}
+#streetList{margin-top:.5rem}
+#streetList .line-item{border-bottom:1px solid #e5e8ee;border-radius:0;padding:.55rem 0}
+#streetList .line-item>div{min-width:0;overflow-wrap:anywhere}
+#panelStreets #streetList .ed-action{width:auto;flex:none;margin:0;padding:.4rem .7rem}
+</style>
 </head>
 <body>
 <nav class="navbar">
@@ -286,7 +300,7 @@ body,html{height:100%;overflow:hidden;}
       <div id="advisoryList"></div>
     </div>
   </div>
-</div>
+
   <!-- STREETS TAB -->
   <div id="panelStreets" class="hidden">
     <div class="ed-head"><span>Streets</span><button onclick="closePanel()" style="margin-left:auto;background:none;border:none;font-size:1.1rem;cursor:pointer">✕</button></div>
@@ -315,6 +329,7 @@ body,html{height:100%;overflow:hidden;}
       <div id="streetList"></div>
     </div>
   </div>
+</div><!-- /edPanel -->
 </div>
 
 <div class="ed-status" id="edStatus"></div>
