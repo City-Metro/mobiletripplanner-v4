@@ -126,8 +126,8 @@ function renderSearch() {
     <span class="sug-main"><strong>${esc(s.name)}</strong><span class="chips">${s.lineIds.map(id => lineBadge(net.linesById[id])).join('')}</span></span></button>`;
   const recCount = q ? 0 : recents().filter(id => net.stationsById[id]).length;
   body.innerHTML = (heading ? `<h3 class="eyebrow">${heading}</h3>` : '') +
-    (list.slice(0, 60).map((s, i) => (!q && recCount && i === recCount ? '<h3 class="eyebrow">Stops and stations</h3>' : '') + row(s)).join('') || '<p class="hint">No matching station or address.</p>');
-  if (!q) placesBlock();
+    (list.slice(0, 60).map((s, i) => (!q && recCount && i === recCount ? '<h3 class="eyebrow">Stops and stations</h3>' : '') + row(s)).join('') || `<p class="hint">${addressHelp(q)}</p>`);
+  if (!q) { placesBlock(); body.insertAdjacentHTML('afterbegin', '<p class="hint">Type an address (like 120 Main St) or a station name.</p>'); }
   body.insertAdjacentHTML('afterbegin', '<button class="sug" id="pickBtn"><span class="sug-ic">📍</span><span class="sug-main"><strong>Choose on map</strong></span></button>');
   $('#pickBtn').onclick = () => pickOnMap(true);
   const found = findAddresses(q);
@@ -175,6 +175,15 @@ function spot(x, y) {
 const readSpot = v => { const [x, y] = String(v || '').split(',').map(Number); return v && Number.isFinite(x) && Number.isFinite(y) ? spot(x, y) : null; };
 // ── addresses: number is placed along a street's start–end range ──
 const clean = t => t.toLowerCase().replace(/[.,]/g, '').replace(/\b(street|avenue|boulevard|drive|road|lane|court|place)\b/g, w => ({ street: 'st', avenue: 'ave', boulevard: 'blvd', drive: 'dr', road: 'rd', lane: 'ln', court: 'ct', place: 'pl' })[w]).replace(/\s+/g, ' ').trim();
+function addressHelp(q) {
+  const m = q.trim().match(/^(\d+)\s+(.+)$/);
+  if (!m) return 'No match. For an address, type the number and street, like 120 Main St.';
+  const hits = net.streets.filter(s => s.name && clean(s.name).startsWith(clean(m[2])));
+  if (!hits.length) return 'No street by that name.';
+  const ranged = hits.filter(s => s.num_start != null && s.num_end != null);
+  if (!ranged.length) return `${esc(hits[0].name)} has no address numbers yet.`;
+  return `Numbers on ${esc(ranged[0].name)} run ${Math.min(ranged[0].num_start, ranged[0].num_end)} to ${Math.max(ranged[0].num_start, ranged[0].num_end)}.`;
+}
 function findAddresses(q) {
   const m = q.trim().match(/^(\d+)\s+(.+)$/);
   if (!m) return [];
