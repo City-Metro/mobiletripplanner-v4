@@ -242,7 +242,7 @@ async function boot() {
     showVehicles: false, showWalkLinks: false,   // index.html: no individual vehicles or walking routes on the map
     onStation: openStation,
     onVehicle: v => showVehicle(v, v.line_id, lineStation),
-    onEmpty: w => { if (openId != null) closeStation(); if (mode !== 'nearby') backToNearby(); setPin({ x: w.x, y: w.y }); }
+    onEmpty: w => { if (openId != null) closeStation(); if (mode !== 'nearby') backToNearby(); setPin({ x: w.x, y: w.y }); goHere(w); }
   });
   view.map.onResize = () => view.reframe();
 
@@ -272,3 +272,13 @@ async function boot() {
   }, 15000);
 }
 boot();
+
+// "Go here" button for any tapped spot
+function goHere(w) {
+  let a = document.getElementById('goHere');
+  if (!a) {
+    a = Object.assign(document.createElement('a'), { id: 'goHere', className: 'go-here', textContent: 'Directions to this spot' });
+    document.querySelector('.map-area').append(a);
+  }
+  a.href = `planner.html?tp=${Math.round(w.x)},${Math.round(w.y)}`;
+}
