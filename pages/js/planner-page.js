@@ -39,7 +39,7 @@ function syncUrl() {
   const q = new URLSearchParams();
   for (const f of ['from', 'to']) {
     const p = S[f];
-    if (p) p.pt ? q.set(f[0] + 'p', `${Math.round(p.pt.x)},${Math.round(p.pt.y)}`) : q.set(f, p.id);
+    if (p) p.pt ? (q.set(f[0] + 'p', `${Math.round(p.pt.x)},${Math.round(p.pt.y)}`), p.label && q.set(f[0] + 'n', p.label)) : q.set(f, p.id);
   }
   if (S.from && S.to && S.mode !== 'fastest') q.set('mode', S.mode);
   history.replaceState(null, '', q.toString() ? `?${q}` : location.pathname);
@@ -138,6 +138,12 @@ function score(typed, name) {
   return total;
 }
 
+// places of interest: searchable by name, never drawn on the map
+let pois = [];
+api('/api/pois').then(r => { pois = r; }).catch(() => {});
+const findPois = q => pois.map(p => [score(q, p.name), p]).filter(x => x[0] < Infinity).sort((a, b) => a[0] - b[0]).slice(0, 5)
+  .map(([, p]) => { const s = spot(p.x, p.y); return s && { ...s, name: p.name, label: p.name }; }).filter(Boolean);
+
 function renderSearch() {
   foot.innerHTML = '';
   const q = S.dirty ? inputs[S.field].value.trim().toLowerCase() : '';
@@ -158,7 +164,7 @@ function renderSearch() {
   if (!q) { placesBlock(); body.insertAdjacentHTML('afterbegin', '<p class="hint">Type an address (like 120 Main St) or a station name.</p>'); }
   body.insertAdjacentHTML('afterbegin', '<button class="sug" id="pickBtn"><span class="sug-ic">📍</span><span class="sug-main"><strong>Choose on map</strong></span></button>');
   $('#pickBtn').onclick = () => pickOnMap(true);
-  const found = findAddresses(q);
+  const found = q ? [...findPois(q), ...findAddresses(q)] : [];
   if (found.length) {
     body.querySelectorAll('p.hint').forEach(p => p.remove());
     body.insertAdjacentHTML('afterbegin', found.map((a, i) => `<button class="sug" data-addr="${i}"><span class="sug-ic">📍</span><span class="sug-main"><strong>${esc(a.name)}</strong><span>Near ${esc(a.stationName)}</span></span></button>`).join(''));
@@ -202,7 +208,11 @@ function spot(x, y) {
   const miles = d(s) / net.settings.px_per_mile;
   return { ...s, name: `Pin near ${s.name}`, stationName: s.name, pt: { x, y }, miles, seconds: Math.round(miles / net.settings.walk_mph * 3600) };
 }
-const readSpot = v => { const [x, y] = String(v || '').split(',').map(Number); return v && Number.isFinite(x) && Number.isFinite(y) ? spot(x, y) : null; };
+const readSpot = (v, name) => {
+  const [x, y] = String(v || '').split(',').map(Number);
+  const s = v && Number.isFinite(x) && Number.isFinite(y) ? spot(x, y) : null;
+  return s && name ? { ...s, name: name.slice(0, 80), label: name.slice(0, 80) } : s;
+};
 // ── addresses: number is placed along a street's start–end range ──
 const clean = t => t.toLowerCase().replace(/[.,]/g, '').replace(/\b(street|avenue|boulevard|drive|road|lane|court|place)\b/g, w => ({ street: 'st', avenue: 'ave', boulevard: 'blvd', drive: 'dr', road: 'rd', lane: 'ln', court: 'ct', place: 'pl' })[w]).replace(/\s+/g, ' ').trim();
 function addressHelp(q) {
@@ -261,8 +271,12 @@ async function loadPlaces() {
 // ── set Home / Work by tapping the map, picking a station or typing an address ──
 let saving = null;
 const spotOf = p => p.pt ? { x: p.pt.x, y: p.pt.y } : { station_id: p.id };
+function setVehicles(on) {
+  if (view) { view.showVehicles = on; view.render(); }
+}
 function startSaving(name) {
   saving = name;
+  setVehicles(false);
   $('#cancelSave').hidden = false;
   $('#cancelSave').textContent = `Cancel setting ${name}`;
   pickOnMap(true);
@@ -270,6 +284,7 @@ function startSaving(name) {
 }
 function stopSaving() {
   saving = null;
+  setVehicles(true);
   $('#cancelSave').hidden = true;
   app.dataset.view = S.view;
   setTimeout(mapSync, 60);
@@ -595,7 +610,7 @@ $('#sideHandle').onclick = () => { side.dataset.state = side.dataset.state === '
   try { net = await loadNetwork(); }
   catch (e) { body.innerHTML = `<p class="hint">Couldn't load the network. ${esc(e.message)}</p>`; return; }
   view = new MapView({
-    wrap: $('#planMapWrap'), canvas: $('#planCanvas'), net, insets,
+    wrap: $('#planMapWrap'), canvas: $('#planCanvas'), net, insets, showWalkLinks: false,
     onStation: s => { if (saving || S.view === 'search' || !S.from || !S.to) { app.dataset.view = S.view; choose(S.field, s); } },
     onEmpty: w => { if (!saving && S.view !== 'search' && S.from && S.to) return; const p = spot(w.x, w.y); if (p) { app.dataset.view = S.view; choose(S.field, p); } },
     onVehicle: v => openVehicle(v.id, S.view === 'nav' ? 'riding' : 'preview', contextStation())
@@ -607,7 +622,7 @@ $('#sideHandle').onclick = () => { side.dataset.state = side.dataset.state === '
   refreshTabs();
 
   const q = new URLSearchParams(location.search);
-  S.from = readSpot(q.get('fp')) || net.stationsById[q.get('from')] || null; S.to = readSpot(q.get('tp')) || net.stationsById[q.get('to')] || null;
+  S.from = readSpot(q.get('fp'), q.get('fn')) || net.stationsById[q.get('from')] || null; S.to = readSpot(q.get('tp'), q.get('tn')) || net.stationsById[q.get('to')] || null;
   if (MODES.some(m => m.id === q.get('mode'))) S.mode = q.get('mode');
   if (S.from) inputs.from.value = S.from.name; if (S.to) inputs.to.value = S.to.name;
   refreshTabs();
