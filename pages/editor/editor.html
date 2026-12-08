@@ -25,6 +25,11 @@ body,html{height:100%;overflow:hidden;}
   <nav class="nav-links">
     <a href="../index.html">Map</a>
     <a href="../planner.html">Plan Trip</a>
+    <a href="#" onclick="openPanel('lines');return false">Lines</a>
+    <a href="#" onclick="openPanel('stations');return false">Stations</a>
+    <a href="#" onclick="openPanel('vehicles');return false">Vehicles</a>
+    <a href="#" onclick="openPanel('streets');return false">Streets & addresses</a>
+    <a href="#" onclick="openPanel('advisories');return false">Advisories</a>
   </nav>
   <button class="hamburger" onclick="toggleMenu()" aria-label="Menu">
     <span></span><span></span><span></span>
@@ -33,6 +38,11 @@ body,html{height:100%;overflow:hidden;}
 <div class="nav-drawer" id="navDrawer">
   <a href="../index.html">Map</a>
   <a href="../planner.html">Plan Trip</a>
+    <a href="#" onclick="openPanel('lines');return false">Lines</a>
+    <a href="#" onclick="openPanel('stations');return false">Stations</a>
+    <a href="#" onclick="openPanel('vehicles');return false">Vehicles</a>
+    <a href="#" onclick="openPanel('streets');return false">Streets & addresses</a>
+    <a href="#" onclick="openPanel('advisories');return false">Advisories</a>
 </div>
 
 <div class="login-overlay" id="loginOverlay">
@@ -289,6 +299,19 @@ body,html{height:100%;overflow:hidden;}
 
     <div class="ed-sec">
       <div class="ed-lbl">All streets</div>
+      <input class="ed-input" id="sSearch" placeholder="Search streets" oninput="refreshStreetList()">
+      <div id="streetForm" class="hidden" style="margin:.5rem 0;padding:.6rem;border:2px solid #134590;border-radius:10px">
+        <label class="ed-lbl">Name<input class="ed-input" id="sName"></label>
+        <label class="ed-lbl">First address number (where drawing started)<input class="ed-input" id="sFrom" type="number"></label>
+        <label class="ed-lbl">Last address number<input class="ed-input" id="sTo" type="number"></label>
+        <label class="ed-lbl">Width<input class="ed-input" id="sWidth" type="number" min="2" max="30"></label>
+        <label class="ed-lbl">Color <input id="sColor" type="color"></label>
+        <label class="ed-lbl"><input id="sWalk" type="checkbox"> Sidewalks</label>
+        <button class="ed-action outline" onclick="saveStreet()">Save street</button>
+        <button class="ed-action outline" onclick="selectStreet(null)">Cancel</button>
+      </div>
+      <button class="ed-action outline" onclick="pickShown()">Select all shown</button>
+      <button class="ed-action outline" style="color:var(--red)" onclick="deletePicked()">Delete selected</button>
       <div id="streetList"></div>
     </div>
   </div>
@@ -572,9 +595,11 @@ async function finishDrawStreet() {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ name:'', points: streetPoints, width:6, color:'#D1D5DB' })
     });
-    toast('Street saved ✓');
+    toast('Street saved ✓. Now name it.');
     cancelDrawStreet();
-    loadAllData();
+    await loadAllData();
+    openPanel('streets'); byId('sSearch').value = ''; refreshStreetList();
+    selectStreet(Math.max(...allStreets.map(x => x.id)));
   } catch(e) { toast(e.message); }
 }
 
@@ -614,6 +639,7 @@ function draw(ctx) {
     ctx.beginPath(); ctx.moveTo(pts[0][0],pts[0][1]);
     pts.slice(1).forEach(p=>ctx.lineTo(p[0],p[1]));
     ctx.stroke();
+    if (st.id === selStreet) { ctx.strokeStyle = '#134590'; ctx.lineWidth = 4; ctx.stroke(); }
   });
 
   // In-progress street
@@ -1208,30 +1234,53 @@ function refreshVehicleList() {
     </div>`).join('') || '<div style="font-size:.8rem;color:var(--gray);padding:.5rem 0">No vehicles placed.</div>';
 }
 
-// ── STREETS: list + delete ────────────────────────────
+// ── STREETS: search, edit, delete ─────────────────────
+let selStreet = null;
+const picked = new Set();
+const byId = id => document.getElementById(id);
+const shownStreets = () => allStreets.filter(st => (st.name || 'Unnamed street').toLowerCase().includes(byId('sSearch').value.trim().toLowerCase()));
 function refreshStreetList() {
-  document.getElementById('streetList').innerHTML = allStreets.map(st => {
-    const pts = (() => { try { return JSON.parse(st.points_json); } catch { return []; } })();
-    return `
+  byId('streetList').innerHTML = shownStreets().map(st => `
     <div class="line-item" style="cursor:default">
-      <div style="width:26px;height:26px;border-radius:6px;background:${st.color||'#D1D5DB'};flex-shrink:0"></div>
-      <div style="flex:1">
-        <div style="font-weight:700;font-size:.82rem">${escapeHtml(st.name) || 'Unnamed street'}</div>
-        <div style="font-size:.7rem;color:var(--gray)">${pts.length} point(s)</div>
-      </div>
-      <button onclick="deleteStreetById(${st.id})" title="Delete street" style="background:none;border:none;color:var(--red);font-size:1rem;padding:.25rem;cursor:pointer;flex-shrink:0">🗑</button>
-    </div>`;
-  }).join('') || '<div style="font-size:.8rem;color:var(--gray);padding:.5rem 0">No streets drawn yet.</div>';
+      <input type="checkbox" aria-label="Select street" ${picked.has(st.id) ? 'checked' : ''} onchange="this.checked ? picked.add(${st.id}) : picked.delete(${st.id})">
+      <div style="flex:1;font-size:.82rem"><b>${escapeHtml(st.name) || 'Unnamed street'}</b><br>${st.num_start ?? '?'} to ${st.num_end ?? '?'}</div>
+      <button class="ed-action outline" style="width:auto" onclick="selectStreet(${st.id})">Edit</button>
+      <button class="ed-action outline" style="width:auto" aria-label="Delete street" onclick="deleteStreetById(${st.id})">🗑</button>
+    </div>`).join('') || '<div style="font-size:.8rem;color:var(--gray)">No streets found.</div>';
 }
-
-async function deleteStreetById(id) {
-  if (!confirm('Delete this street?')) return;
+function selectStreet(id) {
+  const st = allStreets.find(x => x.id === id);
+  selStreet = st ? id : null;
+  byId('streetForm').classList.toggle('hidden', !st);
+  if (st) {
+    byId('sName').value = st.name || ''; byId('sFrom').value = st.num_start ?? ''; byId('sTo').value = st.num_end ?? '';
+    byId('sWidth').value = st.width || 6; byId('sColor').value = /^#[0-9a-f]{6}$/i.test(st.color) ? st.color : '#d1d5db';
+    byId('sWalk').checked = !!st.sidewalk;
+    byId('streetForm').scrollIntoView({ block: 'nearest' });
+  }
+  engine.render();
+}
+async function saveStreet() {
   try {
-    await adminFetch(`/api/admin/streets/${id}`, { method:'DELETE' });
-    toast('Street deleted');
-    loadAllData();
-  } catch(e) { toast(e.message); }
+    await adminFetch(`/api/admin/streets/${selStreet}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: byId('sName').value.trim(), num_start: byId('sFrom').value, num_end: byId('sTo').value,
+        width: Number(byId('sWidth').value), color: byId('sColor').value, sidewalk: byId('sWalk').checked }) });
+    toast('Street saved ✓');
+    await loadAllData(); selectStreet(null); refreshStreetList();
+  } catch (e) { toast(e.message); }
 }
+function pickShown() { shownStreets().forEach(st => picked.add(st.id)); refreshStreetList(); }
+async function removeStreets(ids) {
+  if (!ids.length) return toast('Select a street first');
+  if (!confirm(`Delete ${ids.length} street(s)? This cannot be undone.`)) return;
+  try {
+    for (const id of ids) { await adminFetch(`/api/admin/streets/${id}`, { method: 'DELETE' }); picked.delete(id); }
+    toast('Deleted');
+  } catch (e) { toast(e.message); }
+  await loadAllData(); selectStreet(null); refreshStreetList();
+}
+const deletePicked = () => removeStreets([...picked]);
+const deleteStreetById = id => removeStreets([id]);
 
 
 // ── ADVISORIES ─────────────────────────────────────────
