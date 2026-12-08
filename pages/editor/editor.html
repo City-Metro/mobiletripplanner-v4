@@ -1461,5 +1461,32 @@ setInterval(() => {
   document.getElementById('finishBar').style.display = (isDrawingLine||isDrawingStreet||isEditingSegment) ? 'flex' : 'none';
 }, 200);
 </script>
+<div id="drawBar" hidden>
+  <button type="button" onclick="streetPoints.pop(); engine.render()">Undo point</button>
+</div>
+<style>
+#drawBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(8.5rem + env(safe-area-inset-bottom,0px));z-index:1900;display:flex;gap:.4rem;white-space:nowrap}
+#drawBar[hidden]{display:none}
+#drawBar button{font:700 .85rem inherit;font-family:inherit;padding:.75rem .9rem;border-radius:999px;border:1px solid #c9ced8;background:#fff;color:#0b1220}
+.nav-drawer.open{z-index:2000;max-height:75vh;overflow-y:auto}
+</style>
+<script>
+// A tap fired twice (touch, then emulated mouse). Cancel the emulated one on the map.
+engine.wrap.addEventListener('touchend', e => { if (e.target.tagName === 'CANVAS' && e.cancelable) e.preventDefault(); }, { passive: false });
+// Phone fixes: close the menu after a choice, uncover the map for tools, buttons for drawing
+const baseSetTool = setTool, baseOpenPanel = openPanel;
+setTool = t => {
+  baseSetTool(t);
+  document.getElementById('drawBar').hidden = t !== 'street';
+  if (t !== 'select' && matchMedia('(max-width: 768px)').matches) closePanel();
+};
+openPanel = name => {
+  baseOpenPanel(name);
+  document.getElementById('navDrawer').classList.remove('open');
+  document.getElementById('drawBar').hidden = true;
+  document.getElementById('edPanel').scrollTop = 0;
+  if (name === 'streets' && tool === 'street') setTool('select');
+};
+</script>
 </body>
 </html>
