@@ -37,26 +37,31 @@ const lineOf = id => (S.plan && S.plan.lines[id]) || net.linesById[id] || { id, 
 
 function syncUrl() {
   const q = new URLSearchParams();
-  if (S.from) q.set('from', S.from.id);
-  if (S.to) q.set('to', S.to.id);
+  for (const f of ['from', 'to']) {
+    const p = S[f];
+    if (p) p.pt ? q.set(f[0] + 'p', `${Math.round(p.pt.x)},${Math.round(p.pt.y)}`) : q.set(f, p.id);
+  }
   if (S.from && S.to && S.mode !== 'fastest') q.set('mode', S.mode);
   history.replaceState(null, '', q.toString() ? `?${q}` : location.pathname);
 }
 
 // ── live timing (the only place live arrivals are shown) ──
+const later = () => (S.when && S.when.mode !== 'now' && S.when.t) || null;
 function boardInfo(r) {
   const leg = r.legs.find(l => l.type === 'ride');
   if (!leg) return null;
   const dirs = departures(leg.from.id, leg.line_id, net);
   const d = dirs.find(x => x.headsign === leg.headsign) || dirs.find(x => x.etas.length) || dirs[0];
-  return { leg, line: lineOf(leg.line_id), etas: d ? d.etas : [] };
+  return { leg, line: lineOf(leg.line_id), etas: d && !later() ? d.etas : [] };
 }
 function timing(r) {
   const wait = net.settings.transfer_penalty_sec;
   let walkBefore = 0;
   for (const l of r.legs) { if (l.type === 'ride') break; walkBefore += l.seconds; }
   const b = boardInfo(r), e = b && b.etas[0];
-  const boardAt = S.t0 + Math.max(e != null ? e * 60 : 0, walkBefore) * 1000;
+  const duration = r.legs.reduce((a, l) => a + l.seconds, 0) + wait * Math.max(0, r.legs.filter(l => l.type === 'ride').length - 1);
+  const start = !later() ? S.t0 : S.when.mode === 'arrive' ? later() - duration * 1000 : later();
+  const boardAt = start + Math.max(e != null ? e * 60 : 0, walkBefore) * 1000;
   const leaveAt = boardAt - walkBefore * 1000;
   let t = leaveAt, rides = 0;
   const legs = r.legs.map(l => {
@@ -121,8 +126,16 @@ function renderSearch() {
     <span class="sug-main"><strong>${esc(s.name)}</strong><span class="chips">${s.lineIds.map(id => lineBadge(net.linesById[id])).join('')}</span></span></button>`;
   const recCount = q ? 0 : recents().filter(id => net.stationsById[id]).length;
   body.innerHTML = (heading ? `<h3 class="eyebrow">${heading}</h3>` : '') +
-    (list.slice(0, 60).map((s, i) => (!q && recCount && i === recCount ? '<h3 class="eyebrow">Stops and stations</h3>' : '') + row(s)).join('') || '<p class="hint">No matching stations.</p>');
-  body.querySelectorAll('.sug').forEach(b => b.onclick = () => choose(S.field, net.stationsById[b.dataset.id]));
+    (list.slice(0, 60).map((s, i) => (!q && recCount && i === recCount ? '<h3 class="eyebrow">Stops and stations</h3>' : '') + row(s)).join('') || '<p class="hint">No matching station or address.</p>');
+  if (!q) placesBlock();
+  body.insertAdjacentHTML('afterbegin', '<button class="sug" id="pickBtn"><span class="sug-ic">📍</span><span class="sug-main"><strong>Choose on map</strong></span></button>');
+  $('#pickBtn').onclick = () => pickOnMap(true);
+  const found = findAddresses(q);
+  if (found.length) {
+    body.innerHTML = found.map((a, i) => `<button class="sug" data-addr="${i}"><span class="sug-ic">📍</span><span class="sug-main"><strong>${esc(a.name)}</strong><span>Near ${esc(a.stationName)}</span></span></button>`).join('');
+    body.querySelectorAll('[data-addr]').forEach(b => b.onclick = () => choose(S.field, found[b.dataset.addr]));
+  }
+  body.querySelectorAll('.sug[data-id]').forEach(b => b.onclick = () => choose(S.field, net.stationsById[b.dataset.id]));
 }
 
 function choose(field, st) {
@@ -151,6 +164,94 @@ $('#refreshBtn').onclick = () => planTrip();
 const goBack = () => setView(S.view === 'vehicle' ? (S.vehBack || 'detail') : ({ detail: 'options', nav: 'detail', done: 'options' }[S.view] || 'options'));
 $('#backBtn').onclick = goBack;
 
+// ── map points: a tapped spot = nearest station + a walk ──
+function spot(x, y) {
+  const d = s => Math.hypot(s.x - x, s.y - y);
+  const s = net.stations.filter(s => s.lineIds.length).sort((a, b) => d(a) - d(b))[0];
+  if (!s) return null;
+  const miles = d(s) / net.settings.px_per_mile;
+  return { ...s, name: `Pin near ${s.name}`, stationName: s.name, pt: { x, y }, miles, seconds: Math.round(miles / net.settings.walk_mph * 3600) };
+}
+const readSpot = v => { const [x, y] = String(v || '').split(',').map(Number); return v && Number.isFinite(x) && Number.isFinite(y) ? spot(x, y) : null; };
+// ── addresses: number is placed along a street's start–end range ──
+const clean = t => t.toLowerCase().replace(/[.,]/g, '').replace(/\b(street|avenue|boulevard|drive|road|lane|court|place)\b/g, w => ({ street: 'st', avenue: 'ave', boulevard: 'blvd', drive: 'dr', road: 'rd', lane: 'ln', court: 'ct', place: 'pl' })[w]).replace(/\s+/g, ' ').trim();
+function findAddresses(q) {
+  const m = q.trim().match(/^(\d+)\s+(.+)$/);
+  if (!m) return [];
+  const n = Number(m[1]), name = clean(m[2]), out = [];
+  for (const st of net.streets) {
+    const a = st.num_start, b = st.num_end;
+    if (a == null || b == null || !st.name || st.pts.length < 2 || !clean(st.name).startsWith(name) || n < Math.min(a, b) || n > Math.max(a, b)) continue;
+    const lens = st.pts.slice(1).map((p, i) => Math.hypot(p[0] - st.pts[i][0], p[1] - st.pts[i][1]));
+    let left = (a === b ? 0 : (n - a) / (b - a)) * lens.reduce((x, y) => x + y, 0), i = 0;
+    while (i < lens.length - 1 && left > lens[i]) left -= lens[i++];
+    const t = lens[i] ? left / lens[i] : 0, [p, r] = [st.pts[i], st.pts[i + 1]];
+    const s = spot(p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t);
+    if (s) out.push({ ...s, name: `${n} ${st.name}`, label: `${n} ${st.name}` });
+  }
+  return out;
+}
+function addWalks(data) {
+  for (const r of Object.values(data.routes)) {
+    if (!r.found) continue;
+    for (const f of ['from', 'to']) {
+      const p = S[f];
+      if (!p.pt || p.seconds < 15) continue;
+      const here = { id: -1, name: p.label || 'Dropped pin', ...p.pt }, stn = { id: p.id, name: p.stationName, x: p.x, y: p.y };
+      const [a, b] = f === 'from' ? [here, stn] : [stn, here];
+      r.legs[f === 'from' ? 'unshift' : 'push']({ type: 'walk', seconds: p.seconds, miles: p.miles, from: a, to: b, points: [[a.x, a.y], [b.x, b.y]] });
+      r.totalSeconds += p.seconds; r.walkSeconds += p.seconds;
+    }
+  }
+  return data;
+}
+function pickOnMap(on) {
+  app.dataset.view = on ? 'pick' : S.view;
+  if (on) { inputs.from.blur(); inputs.to.blur(); toast(`Tap the map to set your ${S.field === 'from' ? 'start' : 'destination'}`); }
+  setTimeout(mapSync, 60);
+}
+
+// ── saved places (signed-in riders) ──
+let places = null;
+const placePoint = p => p.station_id ? net.stationsById[p.station_id] : (s => s && { ...s, name: p.name, label: p.name })(spot(p.x, p.y));
+async function loadPlaces() {
+  try { places = await api('/api/places'); } catch { places = []; }
+  if (S.view === 'search') renderSearch();
+}
+function placesBlock() {
+  const box = document.createElement('div');
+  body.prepend(box);
+  if (!Auth.loggedIn) {
+    box.innerHTML = '<button class="sug"><span class="sug-ic">★</span><span class="sug-main"><strong>Sign in to save Home and Work</strong></span></button>';
+    box.firstChild.onclick = () => $('#accountBtn').click();
+    return;
+  }
+  if (!places) { places = []; loadPlaces(); }
+  const cur = S[S.field];
+  box.innerHTML = places.map((p, i) => `<div class="place"><button class="sug" data-go="${i}"><span class="sug-ic">★</span><span class="sug-main"><strong>${esc(p.name)}</strong></span></button><button data-del="${p.id}" aria-label="Delete ${esc(p.name)}">✕</button></div>`).join('') +
+    (cur ? '<form class="save-place"><input maxlength="40" list="pn" placeholder="Save as Home, Work…" aria-label="Place name" required><datalist id="pn"><option value="Home"><option value="Work"></datalist><button class="btn btn-primary">Save</button></form>' : '');
+  box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { const s = placePoint(places[b.dataset.go]); if (s) choose(S.field, s); });
+  box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    try { await api(`/api/places/${b.dataset.del}`, { method: 'DELETE' }); await loadPlaces(); } catch (e) { toast(e.message); }
+  });
+  const form = box.querySelector('form');
+  if (form) form.onsubmit = async e => {
+    e.preventDefault();
+    const spotData = cur.pt ? { x: cur.pt.x, y: cur.pt.y } : { station_id: cur.id };
+    try { await api('/api/places', { method: 'POST', body: JSON.stringify({ name: form.querySelector('input').value, ...spotData }) }); toast('Place saved'); await loadPlaces(); } catch (err) { toast(err.message); }
+  };
+}
+
+// ── leave now / leave at / arrive by ──
+function setWhen() {
+  const mode = $('#whenMode').value, input = $('#whenTime');
+  input.hidden = mode === 'now';
+  if (mode !== 'now' && !input.value) input.value = new Date(Date.now() + 36e5 - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  S.when = { mode, t: new Date(input.value).getTime() || null };
+  S.t0 = Date.now(); render();
+}
+$('#whenMode').onchange = $('#whenTime').onchange = setWhen;
+
 // ── plan ──
 async function planTrip() {
   syncUrl();
@@ -161,7 +262,7 @@ async function planTrip() {
   try {
     const [data, alerts] = await Promise.all([api(`/api/plan?from_station=${S.from.id}&to_station=${S.to.id}`), loadPlanAlerts(S.from.id, S.to.id)]);
     if (token !== planToken) return;
-    S.plan = data; S.alerts = alerts;
+    S.plan = addWalks(data); S.alerts = alerts;
   } catch (e) { if (token !== planToken) return; S.plan = null; S.error = e.message; }
   S.loading = false;
   refreshTabs(); render();
@@ -207,7 +308,7 @@ function renderOptions() {
         <div class="rc-times">${fmtClock(tm.leaveAt)} → ${fmtClock(tm.arriveAt)}</div></div>
       ${segbar(r)}
       <div class="rc-meta">${facts(r)}</div>
-      <div class="rc-go">${tm.live && b ? `Go in <b>${tm.goIn} min</b> ${liveIcon(b.line.type)}` : '<span class="muted">Live times unavailable — showing estimates</span>'}<span class="rc-open">${ICON.chevron}</span></div>
+      <div class="rc-go">${tm.live && b ? `Go in <b>${tm.goIn} min</b> ${liveIcon(b.line.type)}` : '<span class="muted">Showing estimated times</span>'}<span class="rc-open">${ICON.chevron}</span></div>
     </article>
     ${r.same_as ? `<p class="same-note">Same route as “${esc(modeLabel(r.same_as))}” — it's the best choice for this trip either way.</p>` : ''}
     ${others.length ? '<h3 class="eyebrow">Other options</h3>' : ''}
@@ -400,7 +501,8 @@ $('#sideHandle').onclick = () => { side.dataset.state = side.dataset.state === '
   catch (e) { body.innerHTML = `<p class="hint">Couldn't load the network. ${esc(e.message)}</p>`; return; }
   view = new MapView({
     wrap: $('#planMapWrap'), canvas: $('#planCanvas'), net, insets,
-    onStation: s => { if (S.view === 'search' || !S.from || !S.to) choose(S.field, s); },
+    onStation: s => { if (S.view === 'search' || !S.from || !S.to) { app.dataset.view = S.view; choose(S.field, s); } },
+    onEmpty: w => { if (S.view !== 'search' && S.from && S.to) return; const p = spot(w.x, w.y); if (p) { app.dataset.view = S.view; choose(S.field, p); } },
     onVehicle: v => openVehicle(v.id, S.view === 'nav' ? 'riding' : 'preview', contextStation())
   });
   view.map.onResize = () => mapSync();
@@ -410,7 +512,7 @@ $('#sideHandle').onclick = () => { side.dataset.state = side.dataset.state === '
   refreshTabs();
 
   const q = new URLSearchParams(location.search);
-  S.from = net.stationsById[q.get('from')] || null; S.to = net.stationsById[q.get('to')] || null;
+  S.from = readSpot(q.get('fp')) || net.stationsById[q.get('from')] || null; S.to = readSpot(q.get('tp')) || net.stationsById[q.get('to')] || null;
   if (MODES.some(m => m.id === q.get('mode'))) S.mode = q.get('mode');
   if (S.from) inputs.from.value = S.from.name; if (S.to) inputs.to.value = S.to.name;
   refreshTabs();
