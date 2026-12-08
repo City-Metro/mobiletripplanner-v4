@@ -1473,6 +1473,13 @@ setInterval(() => {
 <script>
 // A tap fired twice (touch, then emulated mouse). Cancel the emulated one on the map.
 engine.wrap.addEventListener('touchend', e => { if (e.target.tagName === 'CANVAS' && e.cancelable) e.preventDefault(); }, { passive: false });
+// Safety net: every panel must live inside the side menu
+['Lines', 'Stations', 'Vehicles', 'Streets', 'Advisories'].forEach(n => {
+  const panel = document.getElementById('panel' + n), menu = document.getElementById('edPanel');
+  if (panel.parentElement !== menu) menu.appendChild(panel);
+});
+// Version label, to confirm which file is live
+document.getElementById('navDrawer').insertAdjacentHTML('beforeend', '<small style="padding:.8rem 1rem;color:#5b6475">Editor version 5</small>');
 // Phone fixes: close the menu after a choice, uncover the map for tools, buttons for drawing
 const baseSetTool = setTool, baseOpenPanel = openPanel;
 setTool = t => {
