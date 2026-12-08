@@ -68,6 +68,11 @@ export class MapView {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
 
     for (const st of net.streets) {
+      if (!st.sidewalk || st.pts.length < 2) continue;
+      ctx.strokeStyle = '#AEB4BF'; ctx.lineWidth = Math.max(5, st.width || 6) + 8;
+      path(ctx, st.pts); ctx.stroke();
+    }
+    for (const st of net.streets) {
       if (st.pts.length < 2) continue;
       ctx.strokeStyle = safeColor(st.color, '#D5D9E0'); ctx.lineWidth = Math.max(5, st.width || 6);
       path(ctx, st.pts); ctx.stroke();
