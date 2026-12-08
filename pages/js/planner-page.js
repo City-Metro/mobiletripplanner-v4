@@ -110,13 +110,41 @@ function mapSync() {
 }
 
 // ── search ──
+// ── loose matching: forgives typos, word order and partial words ──
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+// two neighbouring letters typed in the wrong order, like "mian"
+const swapped = (a, b) => a.length === b.length && [...a].some((_, i) => a.slice(0, i) + (a[i + 1] || '') + a[i] + a.slice(i + 2) === b);
+const SHORT = { street: 'st', avenue: 'ave', boulevard: 'blvd', drive: 'dr', road: 'rd', lane: 'ln', court: 'ct', place: 'pl' };
+const wordsOf = t => String(t).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+// 0 = exact start; higher = looser; Infinity = not similar
+function score(typed, name) {
+  const words = wordsOf(name).flatMap(w => SHORT[w] ? [w, SHORT[w]] : [w]);
+  let total = 0;
+  for (const t of wordsOf(typed)) {
+    const allowed = t.length >= 7 ? 2 : t.length >= 3 ? 1 : 0;
+    const best = Math.min(Infinity, ...words.map(w => w.startsWith(t) ? 0 : w.includes(t) ? 0.5
+      : swapped(t, w.slice(0, t.length)) ? 1 : Math.min(distance(t, w), distance(t, w.slice(0, t.length)))));
+    if (best > allowed) return Infinity;
+    total += best;
+  }
+  return total;
+}
+
 function renderSearch() {
   foot.innerHTML = '';
   const q = S.dirty ? inputs[S.field].value.trim().toLowerCase() : '';
   let list, heading = '';
   if (q) {
-    list = net.stations.filter(s => s.name.toLowerCase().includes(q) || (s.street || '').toLowerCase().includes(q) ||
-      s.lineIds.some(id => id.toLowerCase() === q || (net.linesById[id]?.name || '').toLowerCase().includes(q)));
+    const rank = s => s.lineIds.some(id => id.toLowerCase() === q) ? 0 : score(q, `${s.name} ${s.street || ''} ${s.lineIds.map(id => net.linesById[id]?.name || '').join(' ')}`);
+    list = net.stations.map(s => [rank(s), s]).filter(x => x[0] < Infinity).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   } else {
     const rec = recents().map(id => net.stationsById[id]).filter(Boolean);
     list = [...rec, ...net.stations.filter(s => !rec.includes(s)).sort((a, b) => a.name.localeCompare(b.name))];
@@ -132,7 +160,8 @@ function renderSearch() {
   $('#pickBtn').onclick = () => pickOnMap(true);
   const found = findAddresses(q);
   if (found.length) {
-    body.innerHTML = found.map((a, i) => `<button class="sug" data-addr="${i}"><span class="sug-ic">📍</span><span class="sug-main"><strong>${esc(a.name)}</strong><span>Near ${esc(a.stationName)}</span></span></button>`).join('');
+    body.querySelectorAll('p.hint').forEach(p => p.remove());
+    body.insertAdjacentHTML('afterbegin', found.map((a, i) => `<button class="sug" data-addr="${i}"><span class="sug-ic">📍</span><span class="sug-main"><strong>${esc(a.name)}</strong><span>Near ${esc(a.stationName)}</span></span></button>`).join(''));
     body.querySelectorAll('[data-addr]').forEach(b => b.onclick = () => choose(S.field, found[b.dataset.addr]));
   }
   body.querySelectorAll('.sug[data-id]').forEach(b => b.onclick = () => choose(S.field, net.stationsById[b.dataset.id]));
@@ -185,20 +214,21 @@ function addressHelp(q) {
   return `Numbers on ${esc(ranged[0].name)} run ${Math.min(ranged[0].num_start, ranged[0].num_end)} to ${Math.max(ranged[0].num_start, ranged[0].num_end)}.`;
 }
 function findAddresses(q) {
-  const m = q.trim().match(/^(\d+)\s+(.+)$/);
+  const m = q.trim().match(/^(\d+)(?:\s+(.*))?$/);
   if (!m) return [];
-  const n = Number(m[1]), name = clean(m[2]), out = [];
+  const n = Number(m[1]), typed = (m[2] || '').trim(), out = [];
   for (const st of net.streets) {
     const a = st.num_start, b = st.num_end;
-    if (a == null || b == null || !st.name || st.pts.length < 2 || !clean(st.name).startsWith(name) || n < Math.min(a, b) || n > Math.max(a, b)) continue;
+    if (a == null || b == null || !st.name || st.pts.length < 2 || (typed && score(typed, st.name) === Infinity) || n < Math.min(a, b) || n > Math.max(a, b)) continue;
     const lens = st.pts.slice(1).map((p, i) => Math.hypot(p[0] - st.pts[i][0], p[1] - st.pts[i][1]));
     let left = (a === b ? 0 : (n - a) / (b - a)) * lens.reduce((x, y) => x + y, 0), i = 0;
     while (i < lens.length - 1 && left > lens[i]) left -= lens[i++];
     const t = lens[i] ? left / lens[i] : 0, [p, r] = [st.pts[i], st.pts[i + 1]];
     const s = spot(p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t);
-    if (s) out.push({ ...s, name: `${n} ${st.name}`, label: `${n} ${st.name}` });
+    if (s) out.push({ ...s, name: `${n} ${st.name}`, label: `${n} ${st.name}`, score: score(typed, st.name) });
   }
-  return out;
+  // busiest areas first: most lines at the nearest station
+  return out.sort((a, b) => a.score - b.score || b.lineIds.length - a.lineIds.length || a.name.localeCompare(b.name)).slice(0, 8);
 }
 function addWalks(data) {
   for (const r of Object.values(data.routes)) {
