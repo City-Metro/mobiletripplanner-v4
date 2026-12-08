@@ -361,3 +361,19 @@ button.tile { cursor: pointer; } .tile .tap { display: block; font-size: .68rem;
 .cb-logo { width: 64px; height: 64px; border-radius: 50%; }
 .cb h1 { font-size: 1.5rem; letter-spacing: -.02em; }
 .cb-actions { display: grid; gap: 8px; width: min(100%, 280px); }
+/* map picking */
+.go-here { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); z-index: 5; background: #0a0a0a; color: #fff; padding: 12px 18px; border-radius: 999px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+@media (max-width: 899px) { .plan[data-view="pick"] .side { display: none; } .plan[data-view="pick"] .map-area { position: absolute; inset: 0; } }
+
+/* City Metro website look */
+:root { --blue: #134590; --blue-l: #e8f0fa; --ink: #0b1220; --muted: #5b6475; --line: #e5e8ee; --surface-2: #f5f7fb; --black: #134590; --black-2: #0e3573; }
+.nav-title { font-weight: 700; } .nav-links a { font-weight: 700; color: var(--ink); }
+.btn, .search-pill, .go-here { border-radius: 999px; }
+.btn-primary, .go-here { background: var(--blue); color: #fff; }
+.btn-primary:hover { background: #0e3573; }
+:focus-visible { outline-color: var(--blue); }
+
+/* saved places and travel time */
+.pills { flex-wrap: wrap; } .when { color: #fff; background: #262626; border: 0; color-scheme: dark; font-size: 16px; }
+.place { display: flex; align-items: center; } .place .sug { flex: 1; } .place > [data-del] { padding: 12px 16px; }
+.save-place { display: flex; gap: 8px; padding: 8px 16px; } .save-place input { flex: 1; min-width: 0; font-size: 16px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
