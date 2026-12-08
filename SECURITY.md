@@ -5,17 +5,17 @@ related systems are real and operational, so we take security reports seriously.
 
 ## Supported Versions
 
-This repository (`mobiletripplanner-v3`) is the City Metro website. Only the latest
+This repository (`mobiletripplanner-v4`) is the City Metro website. Only the latest
 version deployed from the `main` branch receives security fixes.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 3.x (latest) | :white_check_mark: |
+| 4.x (latest) | :white_check_mark: |
 | Older commits and branches | :x: |
 
 ## Reporting a Vulnerability
 
-Please report vulnerabilities by emailing **felix@citymetro.xyz** with as much
+Please report vulnerabilities by emailing **securityreports@citymetro.xyz** with as much
 detail as you can: what you found, where, steps to reproduce, and the potential
 impact. Please do not open a public GitHub issue for security problems.
 
