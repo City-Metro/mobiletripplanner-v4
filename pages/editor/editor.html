@@ -654,7 +654,6 @@ function draw(ctx) {
     ctx.beginPath(); ctx.moveTo(pts[0][0],pts[0][1]);
     pts.slice(1).forEach(p=>ctx.lineTo(p[0],p[1]));
     ctx.stroke();
-    if (st.id === selStreet) { ctx.strokeStyle = '#134590'; ctx.lineWidth = 4; ctx.stroke(); }
   });
 
   // In-progress street
@@ -771,6 +770,15 @@ function draw(ctx) {
     ctx.restore();
     hitTargets.push({x:v.x,y:v.y,data:v,isVehicle:true,r:(screenRadius+5)/engine.scale});
   });
+  const hi = allStreets.find(x => x.id === selStreet);
+  if (hi) {
+    const pts = JSON.parse(hi.points_json), px = 1 / engine.scale;
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.strokeStyle = '#0b1220'; ctx.lineWidth = 14 * px; ctx.stroke();
+    ctx.strokeStyle = '#ffe600'; ctx.lineWidth = 9 * px; ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function fitAll() {
@@ -1256,9 +1264,9 @@ const byId = id => document.getElementById(id);
 const shownStreets = () => allStreets.filter(st => (st.name || 'Unnamed street').toLowerCase().includes(byId('sSearch').value.trim().toLowerCase()));
 function refreshStreetList() {
   byId('streetList').innerHTML = shownStreets().map(st => `
-    <div class="line-item" style="cursor:default">
+    <div class="line-item" style="cursor:default;${st.id === selStreet ? 'background:#fff6a8' : ''}">
       <input type="checkbox" aria-label="Select street" ${picked.has(st.id) ? 'checked' : ''} onchange="this.checked ? picked.add(${st.id}) : picked.delete(${st.id})">
-      <div style="flex:1;font-size:.82rem"><b>${escapeHtml(st.name) || 'Unnamed street'}</b><br>${st.num_start ?? '?'} to ${st.num_end ?? '?'}</div>
+      <div role="button" tabindex="0" style="flex:1;font-size:.82rem;cursor:pointer" onclick="showStreet(${st.id})" onkeydown="if (event.key === 'Enter') showStreet(${st.id})"><b>${escapeHtml(st.name) || 'Unnamed street'}</b><br>${st.num_start ?? '?'} to ${st.num_end ?? '?'}</div>
       <button class="ed-action outline" style="width:auto" onclick="selectStreet(${st.id})">Edit</button>
       <button class="ed-action outline" style="width:auto" aria-label="Delete street" onclick="deleteStreetById(${st.id})">🗑</button>
     </div>`).join('') || '<div style="font-size:.8rem;color:var(--gray)">No streets found.</div>';
@@ -1272,8 +1280,24 @@ function selectStreet(id) {
     byId('sWidth').value = st.width || 6; byId('sColor').value = /^#[0-9a-f]{6}$/i.test(st.color) ? st.color : '#d1d5db';
     byId('sWalk').checked = !!st.sidewalk;
     byId('streetForm').scrollIntoView({ block: 'nearest' });
+    zoomTo(id);
   }
   engine.render();
+}
+function zoomTo(id) {
+  const st = allStreets.find(x => x.id === id);
+  if (!st) return;
+  engine.fitToContent(JSON.parse(st.points_json), 60);
+  if (!matchMedia('(max-width: 768px)').matches) { engine.offsetX -= byId('edPanel').offsetWidth / 2; engine.render(); }
+}
+function showStreet(id) {
+  selStreet = id;
+  byId('streetForm').classList.add('hidden');
+  refreshStreetList();
+  const phone = matchMedia('(max-width: 768px)').matches;
+  if (phone) closePanel();
+  zoomTo(id);
+  byId('backStreets').hidden = !phone;
 }
 async function saveStreet() {
   try {
@@ -1461,6 +1485,7 @@ setInterval(() => {
   document.getElementById('finishBar').style.display = (isDrawingLine||isDrawingStreet||isEditingSegment) ? 'flex' : 'none';
 }, 200);
 </script>
+<button type="button" id="backStreets" hidden onclick="openPanel('streets')" style="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(5rem + env(safe-area-inset-bottom,0px));z-index:1900;padding:.8rem 1.2rem;border:0;border-radius:999px;background:#134590;color:#fff;font-weight:700;white-space:nowrap">Back to streets</button>
 <div id="drawBar" hidden>
   <button type="button" onclick="streetPoints.pop(); engine.render()">Undo point</button>
 </div>
@@ -1479,7 +1504,7 @@ engine.wrap.addEventListener('touchend', e => { if (e.target.tagName === 'CANVAS
   if (panel.parentElement !== menu) menu.appendChild(panel);
 });
 // Version label, to confirm which file is live
-document.getElementById('navDrawer').insertAdjacentHTML('beforeend', '<small style="padding:.8rem 1rem;color:#5b6475">Editor version 5</small>');
+document.getElementById('navDrawer').insertAdjacentHTML('beforeend', '<small style="padding:.8rem 1rem;color:#5b6475">Editor version 6</small>');
 // Phone fixes: close the menu after a choice, uncover the map for tools, buttons for drawing
 const baseSetTool = setTool, baseOpenPanel = openPanel;
 setTool = t => {
@@ -1489,6 +1514,7 @@ setTool = t => {
 };
 openPanel = name => {
   baseOpenPanel(name);
+  document.getElementById('backStreets').hidden = true;
   document.getElementById('navDrawer').classList.remove('open');
   document.getElementById('drawBar').hidden = true;
   document.getElementById('edPanel').scrollTop = 0;
