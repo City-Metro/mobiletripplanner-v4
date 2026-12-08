@@ -384,3 +384,8 @@ button.tile { cursor: pointer; } .tile .tap { display: block; font-size: .68rem;
 .hw-change { background: none; border: 0; color: var(--blue); padding: 8px; cursor: pointer; }
 #cancelSave { position: fixed; top: auto; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); border: 0; z-index: 2000; cursor: pointer; }
 #cancelSave[hidden] { display: none; }
+/* long addresses wrap in the trip header instead of running off screen */
+.plan .side, .plan .side > * { min-width: 0; max-width: 100%; }
+.head-bar { min-width: 0; }
+.head-bar > .icon-btn { flex: none; }
+.head-title { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; font-size: 1rem; }
