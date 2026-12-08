@@ -17,14 +17,15 @@
         <div class="od" id="od">
           <div class="od-rail" aria-hidden="true"><i class="dot"></i><i class="dot to"></i></div>
           <div class="od-fields">
-            <input id="fromInput" placeholder="Starting station" autocomplete="off" aria-label="Starting station">
+            <input id="fromInput" placeholder="Station or address" autocomplete="off" aria-label="Station or address">
             <input id="toInput" placeholder="Destination" autocomplete="off" aria-label="Destination">
           </div>
           <button class="od-swap" id="swapBtn" aria-label="Swap start and destination"></button>
         </div>
         <div id="modeTabs"></div>
         <div class="pills" id="pills">
-          <span class="pill">Leave now</span>
+          <select class="pill when" id="whenMode" aria-label="When to travel"><option value="now">Leave now</option><option value="leave">Leave at</option><option value="arrive">Arrive by</option></select>
+          <input class="pill when" type="datetime-local" id="whenTime" aria-label="Date and time" hidden>
           <button class="round-btn" id="refreshBtn" aria-label="Refresh times"></button>
           <button class="round-btn red" id="clearBtn" aria-label="Clear trip"></button>
         </div>
