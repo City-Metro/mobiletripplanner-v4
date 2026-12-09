@@ -205,11 +205,13 @@ function renderAccount() {
 async function renderUserView(body, user) {
   body.innerHTML = `
     <p class="user-name">${esc(user.name)}</p><p class="muted">${esc(user.email)}</p>
+    <div id="placeList"></div>
     <h3 class="eyebrow">Saved journeys</h3><div id="savedList"><p class="muted">Loading…</p></div>
     <a class="btn btn-primary btn-block" href="planner.html">Plan a new trip</a>
-    <a class="btn btn-ghost btn-block" href="${esc(AUTH_ORIGIN)}/if/user/" target="_blank" rel="noopener">Manage account</a>
+    <a class="btn btn-ghost btn-block" href="${esc(AUTH_ORIGIN)}/if/user/settings" target="_blank" rel="noopener">Manage account</a>
     <button class="btn btn-ghost btn-block" id="signOut">Sign out</button>`;
   $('#signOut').onclick = () => { Auth.clear(); renderAccount(); };
+  loadPlaceLinks();
   const box = $('#savedList');
   try {
     const rows = await api('/api/journeys');
@@ -218,4 +220,21 @@ async function renderUserView(body, user) {
         <button class="icon-btn" data-del="${j.id}" aria-label="Delete journey">${ICON.close}</button></div>`).join('') : '<p class="muted">Nothing saved yet.</p>';
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await api(`/api/journeys/${b.dataset.del}`, { method: 'DELETE' }); renderUserView(body, user); });
   } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; if (!Auth.loggedIn) renderAccount(); }
+}
+
+// Home, Work and other saved places live in the transit account menu
+async function loadPlaceLinks() {
+  const box = $('#placeList');
+  try {
+    const places = (await api('/api/places')).sort((a, b) => (/^(home|work)$/i.test(b.name) - /^(home|work)$/i.test(a.name)) || a.name.localeCompare(b.name));
+    if (!places.length) return;
+    const link = p => `planner.html?${p.station_id ? `to=${p.station_id}` : `tp=${Math.round(p.x)},${Math.round(p.y)}`}&tn=${encodeURIComponent(p.name)}`;
+    box.innerHTML = '<h3 class="eyebrow">Saved places</h3>' + places.map(p => `
+      <div class="saved-row"><a href="${link(p)}">${/^home$/i.test(p.name) ? '🏠 ' : /^work$/i.test(p.name) ? '💼 ' : ''}${esc(p.name)}</a>
+        <button class="icon-btn" data-place="${p.id}" aria-label="Remove ${esc(p.name)}">${ICON.close}</button></div>`).join('');
+    box.querySelectorAll('[data-place]').forEach(b => b.onclick = async () => {
+      if (!confirm('Remove this place?')) return;
+      await api(`/api/places/${b.dataset.place}`, { method: 'DELETE' }); loadPlaceLinks();
+    });
+  } catch { /* places need the Worker update; nothing to show */ }
 }
