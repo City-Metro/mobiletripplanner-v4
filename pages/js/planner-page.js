@@ -145,6 +145,11 @@ api('/api/pois').then(r => { pois = r; }).catch(() => {});
 const findPois = q => pois.map(p => [score(q, p.name), p]).filter(x => x[0] < Infinity).sort((a, b) => a[0] - b[0]).slice(0, 5)
   .map(([, p]) => { const s = spot(p.x, p.y); return s && { ...s, name: p.name, label: p.name }; }).filter(Boolean);
 
+// your saved places (Home, Work...) can be typed too
+const findSaved = q => (places || []).map(p => [score(q, p.name), p]).filter(x => x[0] < Infinity).sort((a, b) => a[0] - b[0])
+  .map(x => placePoint(x[1])).filter(Boolean);
+setTimeout(() => { if (Auth.loggedIn) loadPlaces(); }, 0);
+
 function renderSearch() {
   foot.innerHTML = '';
   const q = S.dirty ? inputs[S.field].value.trim().toLowerCase() : '';
@@ -165,7 +170,7 @@ function renderSearch() {
   if (!q) { placesBlock(); body.insertAdjacentHTML('afterbegin', '<p class="hint">Type an address (like 120 Main St) or a station name.</p>'); }
   body.insertAdjacentHTML('afterbegin', '<button class="sug" id="pickBtn"><span class="sug-ic">📍</span><span class="sug-main"><strong>Choose on map</strong></span></button>');
   $('#pickBtn').onclick = () => pickOnMap(true);
-  const found = q ? [...findPois(q), ...findAddresses(q)] : [];
+  const found = q ? [...findSaved(q), ...findPois(q), ...findAddresses(q)] : [];
   if (found.length) {
     body.querySelectorAll('p.hint').forEach(p => p.remove());
     body.insertAdjacentHTML('afterbegin', found.map((a, i) => `<button class="sug" data-addr="${i}"><span class="sug-ic">📍</span><span class="sug-main"><strong>${esc(a.name)}</strong><span>Near ${esc(a.stationName)}</span></span></button>`).join(''));
