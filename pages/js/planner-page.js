@@ -80,6 +80,7 @@ function render() {
   if (S.view !== lastView) { body.scrollTop = 0; lastView = S.view; }   // a new screen always starts at its top
   $('#arriveFloat').hidden = true;                 // only the riding vehicle sheet shows it
   $('#headTitle').textContent = S.from && S.to ? `${S.from.name} → ${S.to.name}` : '';
+  try { setVehicles(); } catch { /* map not ready yet */ }
   ({ search: renderSearch, options: renderOptions, detail: renderDetail, vehicle: renderVehicle, nav: renderNav, done: renderDone })[S.view]();
   requestAnimationFrame(mapSync);
 }
@@ -263,7 +264,7 @@ function pickOnMap(on) {
 
 // ── saved places (signed-in riders) ──
 let places = null;
-const placePoint = p => p.station_id ? net.stationsById[p.station_id] : (s => s && { ...s, name: p.name, label: p.name })(spot(p.x, p.y));
+const placePoint = p => p.station_id ? (s => s && { ...s, name: p.name, label: p.name, stationName: s.name })(net.stationsById[p.station_id]) : (s => s && { ...s, name: p.name, label: p.name })(spot(p.x, p.y));
 async function loadPlaces() {
   try { places = await api('/api/places'); } catch { places = []; }
   if (S.view === 'search') renderSearch();
@@ -271,12 +272,14 @@ async function loadPlaces() {
 // ── set Home / Work by tapping the map, picking a station or typing an address ──
 let saving = null;
 const spotOf = p => p.pt ? { x: p.pt.x, y: p.pt.y } : { station_id: p.id };
-function setVehicles(on) {
-  if (view) { view.showVehicles = on; view.render(); }
+// live vehicles only show on your own journey, never while searching or picking on the map
+const journeyView = () => !saving && ['options', 'detail', 'vehicle', 'nav'].includes(S.view);
+function setVehicles() {
+  if (view) { view.showVehicles = journeyView(); view.render(); }
 }
 function startSaving(name) {
   saving = name;
-  setVehicles(false);
+  setVehicles();
   $('#cancelSave').hidden = false;
   $('#cancelSave').textContent = `Cancel setting ${name}`;
   pickOnMap(true);
@@ -284,7 +287,7 @@ function startSaving(name) {
 }
 function stopSaving() {
   saving = null;
-  setVehicles(true);
+  setVehicles();
   $('#cancelSave').hidden = true;
   app.dataset.view = S.view;
   setTimeout(mapSync, 60);
@@ -306,6 +309,7 @@ function homeWork(box) {
   row.className = 'hw';
   for (const name of ['Home', 'Work']) {
     const p = (places || []).find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (p) continue;
     const go = document.createElement('button');
     go.className = 'btn btn-primary';
     go.textContent = `${name === 'Home' ? '🏠' : '💼'} ${p ? name : 'Set ' + name}`;
@@ -317,14 +321,9 @@ function homeWork(box) {
     };
     const cell = document.createElement('div');
     cell.append(go);
-    if (p) {
-      const edit = Object.assign(document.createElement('button'), { className: 'hw-change', textContent: `Change ${name}` });
-      edit.onclick = () => startSaving(p.name);
-      cell.append(edit);
-    }
     row.append(cell);
   }
-  box.prepend(row);
+  if (row.children.length) box.prepend(row);
 }
 function placesBlock() {
   const box = document.createElement('div');
@@ -622,7 +621,8 @@ $('#sideHandle').onclick = () => { side.dataset.state = side.dataset.state === '
   refreshTabs();
 
   const q = new URLSearchParams(location.search);
-  S.from = readSpot(q.get('fp'), q.get('fn')) || net.stationsById[q.get('from')] || null; S.to = readSpot(q.get('tp'), q.get('tn')) || net.stationsById[q.get('to')] || null;
+  const named = (id, n) => { const s = net.stationsById[id]; return s && n ? { ...s, name: n.slice(0, 80), label: n.slice(0, 80), stationName: s.name } : s || null; };
+  S.from = readSpot(q.get('fp'), q.get('fn')) || named(q.get('from'), q.get('fn')); S.to = readSpot(q.get('tp'), q.get('tn')) || named(q.get('to'), q.get('tn'));
   if (MODES.some(m => m.id === q.get('mode'))) S.mode = q.get('mode');
   if (S.from) inputs.from.value = S.from.name; if (S.to) inputs.to.value = S.to.name;
   refreshTabs();
